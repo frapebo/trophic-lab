@@ -40,6 +40,11 @@ test('high fox mortality kills foxes only', () => {
   assert.deepEqual(classify(run({ d: 2 })), { kind: 'extinction', extinct: ['foxes'] });
 });
 
-test('rabbit satiation h = 3 gives sustained oscillation', () => {
-  assert.deepEqual(classify(run({ h: 3 })), { kind: 'oscillation', extinct: [] });
+test('slowly damped cycles (defaults, h from 1.5 to 3) are stable, not sustained oscillation', () => {
+  for (const h of [1.5, 2, 2.5, 3]) assert.deepEqual(classify(run({ h })), { kind: 'stable', extinct: [] }, `h=${h}`);
+});
+
+test('a cycle whose amplitude does not shrink is sustained oscillation', () => {
+  const cycle = { r: 2, K: 29, a: 1, h: 2.9, e: 0.6, m: 0.1, b: 0.5, f: 0.9, d: 0.6 };
+  assert.deepEqual(classify(run(cycle)), { kind: 'oscillation', extinct: [] });
 });
