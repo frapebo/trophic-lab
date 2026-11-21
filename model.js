@@ -6,12 +6,12 @@
     initial: { G: 5, R: 2, F: 1 },
     run: { dt: 0.05, steps: 20000 },
   };
-  const EXTINCT_BELOW = 1e-3;
-  const OSCILLATION_AMPLITUDE = 0.05; // (max - min) / mean over the last quarter
-  // Sustained only if the last quarter keeps at least this share of the third quarter's amplitude;
-  // damped cycles of the defaults keep 15–85 %, a limit cycle ~100 %.
-  // ponytail: decay slower than 5 % per quarter of the run reads as sustained; a longer run would resolve it.
-  const SUSTAINED_RATIO = 0.95;
+  const EXTINCT_BELOW = 1e-3; // extinct if the population stays below this over the whole last quarter
+  const OSCILLATION_AMPLITUDE = 0.05; // fallback only: (max - min) / mean over the last quarter
+  // Stable only if the slowest mode around the equilibrium decays faster than this rate (per time unit):
+  // an e-folding time under 10 000, ten runs. Damped defaults (h ≤ 4) decay at ≥ 3e-4; near-neutral
+  // satiated cycles at ~1e-5, which on any visible horizon is a sustained oscillation.
+  const SLOWEST_STABLE_DECAY = 1e-4;
   const NAMES = ['grass', 'rabbits', 'foxes'];
 
   function derivatives([G, R, F], p) {
@@ -47,22 +47,60 @@
     return out;
   }
 
-  // (max - min) / mean of xs between two fractions of its length.
-  function amplitude(xs, from, to) {
-    const part = xs.slice(Math.floor(xs.length * from), Math.floor(xs.length * to));
-    const mean = part.reduce((a, b) => a + b, 0) / part.length;
-    return (part.reduce((a, b) => Math.max(a, b)) - part.reduce((a, b) => Math.min(a, b))) / mean;
+  const max = (xs) => xs.reduce((a, b) => Math.max(a, b));
+  const min = (xs) => xs.reduce((a, b) => Math.min(a, b));
+  const mean = (xs) => xs.reduce((a, b) => a + b, 0) / xs.length;
+
+  // Interior equilibria: foxes fix R* = d/(f·b); grass solves r(1 − G/K)(1 + a·h·G) = a·R*,
+  // i.e. A·G² + B·G + C = 0; then F* = (e·a·G/(1 + a·h·G) − m) / b. Only positive ones are kept.
+  function equilibria(p) {
+    const R = p.d / (p.f * p.b);
+    const A = (-p.r * p.a * p.h) / p.K, B = p.r * (p.a * p.h - 1 / p.K), C = p.r - p.a * R;
+    let roots;
+    if (A === 0) roots = [-C / B];
+    else {
+      const disc = B * B - 4 * A * C;
+      roots = disc < 0 ? [] : [(-B + Math.sqrt(disc)) / (2 * A), (-B - Math.sqrt(disc)) / (2 * A)];
+    }
+    return roots
+      .map((G) => [G, R, ((p.e * p.a * G) / (1 + p.a * p.h * G) - p.m) / p.b])
+      .filter((s) => s.every((v) => Number.isFinite(v) && v > 0));
   }
 
-  function classify(run) {
-    const series = [run.G, run.R, run.F];
-    const extinct = NAMES.filter((_, i) => series[i][series[i].length - 1] < EXTINCT_BELOW);
+  // Every eigenvalue of the Jacobian has a real part below −rate. Routh–Hurwitz on J + rate·I
+  // (λ³ + c1·λ² + c2·λ + c3): true iff c1 > 0, c3 > 0 and c1·c2 > c3. No eigenvalue solver needed.
+  function decaysFaster([G, R, F], p, rate) {
+    const q = 1 + p.a * p.h * G;
+    const eat = (p.a * G) / q, eatSlope = p.a / (q * q);
+    const J = [
+      [p.r * (1 - (2 * G) / p.K) - eatSlope * R + rate, -eat, 0],
+      [p.e * eatSlope * R, p.e * eat - p.m - p.b * F + rate, -p.b * R],
+      [0, p.f * p.b * F, p.f * p.b * R - p.d + rate],
+    ];
+    const minor = (i, j) => J[i][i] * J[j][j] - J[i][j] * J[j][i];
+    const det =
+      J[0][0] * (J[1][1] * J[2][2] - J[1][2] * J[2][1]) -
+      J[0][1] * (J[1][0] * J[2][2] - J[1][2] * J[2][0]) +
+      J[0][2] * (J[1][0] * J[2][1] - J[1][1] * J[2][0]);
+    const c1 = -(J[0][0] + J[1][1] + J[2][2]), c2 = minor(0, 1) + minor(0, 2) + minor(1, 2), c3 = -det;
+    return c1 > 0 && c3 > 0 && c1 * c2 > c3;
+  }
+
+  // Extinction is read from the run's last quarter (its maximum, so a deep trough does not count);
+  // stable vs oscillation is decided on the equilibrium the run circles, not on a window of the run.
+  // ponytail: local analysis only; a stable equilibrium beside a separate limit cycle would read as stable.
+  function classify(run, p) {
+    const tails = [run.G, run.R, run.F].map((xs) => xs.slice(Math.floor((xs.length * 3) / 4)));
+    const extinct = NAMES.filter((_, i) => max(tails[i]) < EXTINCT_BELOW);
     if (extinct.length) return { kind: 'extinction', extinct };
-    const oscillates = series.some((xs) => {
-      const last = amplitude(xs, 0.75, 1);
-      return last > OSCILLATION_AMPLITUDE && last >= SUSTAINED_RATIO * amplitude(xs, 0.5, 0.75);
-    });
-    return { kind: oscillates ? 'oscillation' : 'stable', extinct };
+    const centre = tails.map(mean);
+    const near = equilibria(p).sort((x, y) => Math.abs(x[0] - centre[0]) - Math.abs(y[0] - centre[0]))[0];
+    // ponytail: no interior equilibrium yet all alive means a slow decline; fall back to the run's own swing.
+    if (!near) {
+      const swings = tails.some((xs) => (max(xs) - min(xs)) / mean(xs) > OSCILLATION_AMPLITUDE);
+      return { kind: swings ? 'oscillation' : 'stable', extinct };
+    }
+    return { kind: decaysFaster(near, p, SLOWEST_STABLE_DECAY) ? 'stable' : 'oscillation', extinct };
   }
 
   const TrophicModel = { DEFAULTS, derivatives, rk4Step, simulate, classify };

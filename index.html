@@ -99,7 +99,7 @@
   function redraw() {
     const run = simulate(values.params, values.initial, DEFAULTS.run);
     draw(run);
-    document.getElementById('verdict').textContent = describe(classify(run));
+    document.getElementById('verdict').textContent = describe(classify(run, values.params));
   }
 
   redraw();
