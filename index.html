@@ -11,9 +11,10 @@
   label { display: grid; grid-template-columns: 1fr 4rem; gap: 0 .5rem; margin: .3rem 0; }
   label input { grid-column: 1 / -1; width: 100%; }
   output { text-align: right; font-variant-numeric: tabular-nums; }
-  canvas { display: block; width: 100%; max-width: 900px; border: 1px solid #ccc; margin-bottom: .5rem; }
+  canvas { display: block; image-rendering: pixelated; width: 100%; max-width: 900px; border: 1px solid #ccc; margin-bottom: .5rem; }
   .legend span { margin-right: 1rem; }
   .legend i { display: inline-block; width: 1rem; height: .25rem; vertical-align: middle; margin-right: .3rem; }
+  #speed-label { max-width: 24rem; }
   #verdict { font-size: 1.1rem; font-weight: 600; }
   button { font: inherit; padding: .3rem .9rem; margin-right: .5rem; }
 </style>
@@ -27,6 +28,8 @@
   </form>
   <section>
     <p><button id="pause" type="button">Pause</button><button id="restart" type="button">Restart</button></p>
+    <label id="speed-label"><span>speed (steps per second)</span><output id="speed-out"></output>
+      <input id="speed" type="range"></label>
     <canvas id="world" width="600" height="400" aria-label="The world: grass, rabbits and foxes"></canvas>
     <p id="verdict" aria-live="polite"></p>
     <canvas id="chart" width="900" height="260" aria-label="Populations over time"></canvas>
@@ -38,8 +41,10 @@
   </section>
 </main>
 <script src="world.js"></script>
+<script src="sprites.js"></script>
 <script>
   const { DEFAULTS, createWorld, step, classify } = World;
+  const { PALETTE, SPRITES, SPEED, pose, pace } = Sprites;
   const SLIDERS = {
     params: {
       grassGrowth: ['grass growth rate (chance per step)', 0, 0.1, 0.001],
@@ -51,11 +56,31 @@
     initial: { grass: ['grown grass share', 0, 1, 0.05], rabbits: ['rabbits', 0, 400, 1], foxes: ['foxes', 0, 100, 1] },
   };
   const COLORS = { G: '#2a9d38', R: '#7a5cc4', F: '#e0662b' };
-  const STEPS_PER_FRAME = 2;
+  const SCALE = 2; // canvas pixels per sprite pixel
   // ponytail: the chart and the verdict only need recent history; trimming keeps a long session's memory flat.
   const KEEP = 3000;
   const values = { params: { ...DEFAULTS.params }, initial: { ...DEFAULTS.initial } };
-  let world, paused = false;
+  let world, paused = false, stepsPerSecond = SPEED.initial;
+
+  const speed = document.getElementById('speed'), speedOut = document.getElementById('speed-out');
+  Object.assign(speed, { min: SPEED.min, max: SPEED.max, step: 1, value: SPEED.initial });
+  speedOut.value = speed.value;
+  speed.addEventListener('input', () => { stepsPerSecond = Number(speed.value); speedOut.value = speed.value; });
+
+  // Each sprite frame is painted once, facing right and mirrored, to a small canvas blitted every frame.
+  function paint(rows, flip) {
+    const c = document.createElement('canvas');
+    c.width = rows[0].length * SCALE; c.height = rows.length * SCALE;
+    const ctx = c.getContext('2d');
+    rows.forEach((row, y) => [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      ctx.fillStyle = PALETTE[ch];
+      ctx.fillRect((flip ? row.length - 1 - x : x) * SCALE, y * SCALE, SCALE, SCALE);
+    }));
+    return c;
+  }
+  const IMAGES = Object.fromEntries(Object.entries(SPRITES).map(([name, frames]) =>
+    [name, frames.map((rows) => [paint(rows, false), paint(rows, true)])]));
 
   for (const group of ['params', 'initial']) {
     for (const [key, [desc, min, max, stepSize]] of Object.entries(SLIDERS[group])) {
@@ -81,15 +106,17 @@
     const ctx = document.getElementById('world').getContext('2d');
     ctx.fillStyle = '#e8dcc0';
     ctx.fillRect(0, 0, w.width, w.height);
-    ctx.fillStyle = '#7cc46a';
+    ctx.imageSmoothingEnabled = false;
+    const tuft = IMAGES.grass[0][0];
     for (let i = 0; i < w.grass.length; i++) {
-      if (w.grass[i]) ctx.fillRect((i % w.cols) * w.cell, Math.floor(i / w.cols) * w.cell, w.cell, w.cell);
+      if (w.grass[i]) ctx.drawImage(tuft, (i % w.cols) * w.cell, Math.floor(i / w.cols) * w.cell, w.cell, w.cell);
     }
-    for (const [list, color, r] of [[w.rabbits, COLORS.R, 2.5], [w.foxes, COLORS.F, 4]]) {
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      for (const a of list) { ctx.moveTo(a.x + r, a.y); ctx.arc(a.x, a.y, r, 0, 2 * Math.PI); }
-      ctx.fill();
+    for (const [list, name] of [[w.rabbits, 'rabbit'], [w.foxes, 'fox']]) {
+      list.forEach((a, i) => {
+        const { frame, flip } = pose(a, i, w.tick);
+        const img = IMAGES[name][frame][flip ? 1 : 0];
+        ctx.drawImage(img, Math.round(a.x - img.width / 2), Math.round(a.y - img.height / 2));
+      });
     }
   }
 
@@ -120,9 +147,13 @@
     document.getElementById('verdict').textContent = describe(classify(world.history));
   }
 
-  function frame() {
-    if (!paused) {
-      for (let i = 0; i < STEPS_PER_FRAME; i++) step(world, values.params);
+  let last, clock = {};
+  function frame(now) {
+    const dt = last === undefined ? 0 : now - last;
+    last = now;
+    const due = pace(clock, dt, stepsPerSecond);
+    if (!paused && due) {
+      for (let i = 0; i < due; i++) step(world, values.params);
       const extra = world.history.t.length - KEEP;
       if (extra > 0) for (const k of ['t', 'G', 'R', 'F']) world.history[k].splice(0, extra);
       render();
