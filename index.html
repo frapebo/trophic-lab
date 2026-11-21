@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>trophic-lab — grass, rabbits, foxes</title>
+<style>
+  body { font: 14px/1.4 system-ui, sans-serif; margin: 1.5rem; color: #222; }
+  main { display: grid; grid-template-columns: 18rem 1fr; gap: 1.5rem; align-items: start; }
+  fieldset { border: 1px solid #ccc; margin: 0 0 1rem; }
+  label { display: grid; grid-template-columns: 1fr 4rem; gap: 0 .5rem; margin: .3rem 0; }
+  label input { grid-column: 1 / -1; width: 100%; }
+  output { text-align: right; font-variant-numeric: tabular-nums; }
+  canvas { width: 100%; height: 420px; border: 1px solid #ccc; }
+  .legend span { margin-right: 1rem; }
+  .legend i { display: inline-block; width: 1rem; height: .25rem; vertical-align: middle; margin-right: .3rem; }
+  #verdict { font-size: 1.1rem; font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Grass, rabbits, foxes</h1>
+<main>
+  <form id="controls">
+    <fieldset id="params"><legend>Parameters</legend></fieldset>
+    <fieldset id="initial"><legend>Initial populations</legend></fieldset>
+  </form>
+  <section>
+    <p id="verdict" aria-live="polite"></p>
+    <canvas id="chart" width="900" height="420" aria-label="Populations over time"></canvas>
+    <p class="legend">
+      <span><i style="background:#2a9d38"></i>Grass G</span>
+      <span><i style="background:#7a5cc4"></i>Rabbits R</span>
+      <span><i style="background:#e0662b"></i>Foxes F</span>
+    </p>
+  </section>
+</main>
+<script src="model.js"></script>
+<script>
+  const { DEFAULTS, simulate, classify } = TrophicModel;
+  const SLIDERS = {
+    params: {
+      r: ['grass growth rate', 0, 3, 0.01], K: ['grass carrying capacity', 1, 50, 0.5],
+      a: ['rabbit grazing rate', 0, 1, 0.01], h: ['rabbit satiation (handling time)', 0, 5, 0.05],
+      e: ['grass-to-rabbit efficiency', 0, 1, 0.01], m: ['rabbit mortality', 0, 3, 0.01],
+      b: ['fox predation rate', 0, 2, 0.01], f: ['rabbit-to-fox efficiency', 0, 1, 0.01],
+      d: ['fox mortality', 0, 3, 0.01],
+    },
+    initial: { G: ['grass', 0, 20, 0.1], R: ['rabbits', 0, 10, 0.1], F: ['foxes', 0, 10, 0.1] },
+  };
+  const COLORS = { G: '#2a9d38', R: '#7a5cc4', F: '#e0662b' };
+  const values = { params: { ...DEFAULTS.params }, initial: { ...DEFAULTS.initial } };
+
+  for (const group of ['params', 'initial']) {
+    for (const [key, [desc, min, max, step]] of Object.entries(SLIDERS[group])) {
+      const label = document.createElement('label');
+      label.innerHTML = `<span>${key} — ${desc}</span><output></output>` +
+        `<input type="range" min="${min}" max="${max}" step="${step}" value="${values[group][key]}">`;
+      const input = label.querySelector('input');
+      const out = label.querySelector('output');
+      out.value = input.value;
+      input.addEventListener('input', () => {
+        values[group][key] = Number(input.value);
+        out.value = input.value;
+        redraw();
+      });
+      document.getElementById(group).append(label);
+    }
+  }
+
+  function describe({ kind, extinct }) {
+    if (kind === 'stable') return 'Stable coexistence: the populations converge to steady values (any cycles are dying out).';
+    if (kind === 'oscillation') return 'Sustained oscillation: the populations keep cycling.';
+    const list = extinct.length > 1 ? extinct.slice(0, -1).join(', ') + ' and ' + extinct.at(-1) : extinct[0];
+    return `Extinction: ${list} died out.`;
+  }
+
+  function draw(run) {
+    const canvas = document.getElementById('chart');
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width, H = canvas.height, pad = 40;
+    const tMax = run.t.at(-1);
+    const yMax = Math.max(1e-9, ...run.G, ...run.R, ...run.F) * 1.05;
+    const x = (t) => pad + (t / tMax) * (W - 2 * pad);
+    const y = (v) => H - pad - (v / yMax) * (H - 2 * pad);
+    ctx.clearRect(0, 0, W, H);
+    ctx.strokeStyle = '#999'; ctx.fillStyle = '#555'; ctx.lineWidth = 1; ctx.font = '12px system-ui';
+    ctx.beginPath(); ctx.moveTo(pad, pad); ctx.lineTo(pad, H - pad); ctx.lineTo(W - pad, H - pad); ctx.stroke();
+    ctx.fillText(yMax.toFixed(1), 4, pad + 4); ctx.fillText('0', pad - 12, H - pad + 4);
+    ctx.fillText(`t = ${tMax}`, W - pad - 40, H - pad + 18);
+    // ponytail: one point per canvas pixel column at most; plotting all 20k samples adds nothing visible.
+    const stride = Math.max(1, Math.floor(run.t.length / (W - 2 * pad)));
+    for (const k of ['G', 'R', 'F']) {
+      ctx.strokeStyle = COLORS[k]; ctx.lineWidth = 2; ctx.beginPath();
+      for (let i = 0; i < run.t.length; i += stride) ctx[i ? 'lineTo' : 'moveTo'](x(run.t[i]), y(run[k][i]));
+      ctx.stroke();
+    }
+  }
+
+  function redraw() {
+    const run = simulate(values.params, values.initial, DEFAULTS.run);
+    draw(run);
+    document.getElementById('verdict').textContent = describe(classify(run));
+  }
+
+  redraw();
+</script>
+</body>
+</html>

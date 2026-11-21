@@ -3,13 +3,15 @@
 An interactive simulator of a three-level food chain: grass, rabbits and foxes.
 Move the parameters and watch whether the populations settle into a stable system.
 
-## Status
+## Use
 
-Empty scaffold. The simulator is being built through the factoria lane (see the issues).
+Open `index.html` by double click. Move a slider: the chart and the verdict (stable, extinction, oscillation) redraw.
 
-## Planned shape
+## Shape
 
-- A single static page (`index.html`): native sliders and a Canvas 2D chart. No build step, no dependencies.
-- A pure JavaScript model module (the equations and the integrator), tested with `node --test`.
+- `index.html` — native sliders and a Canvas 2D chart. No build step, no dependencies.
+- `model.js` — the equations, a fixed-step RK4 integrator and the verdict; no DOM. A classic script (not an ES module,
+  which would not load from `file://`): the page loads it with `<script src>`, `node --test` with `require`.
+- `model.test.js` — `node --test`.
 
 Agents: see [AGENTS.md](AGENTS.md).
