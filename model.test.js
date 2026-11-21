@@ -2,8 +2,11 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { DEFAULTS, derivatives, simulate, classify } = require('./model.js');
 
-const run = (overrides = {}) =>
-  simulate({ ...DEFAULTS.params, ...overrides }, DEFAULTS.initial, DEFAULTS.run);
+const verdict = (overrides = {}, steps = DEFAULTS.run.steps) => {
+  const p = { ...DEFAULTS.params, ...overrides };
+  return classify(simulate(p, DEFAULTS.initial, { ...DEFAULTS.run, steps }), p);
+};
+const CYCLE = { r: 2, K: 29, a: 1, h: 2.9, e: 0.6, m: 0.1, b: 0.5, f: 0.9, d: 0.6 };
 
 test('derivatives vanish at the coexistence equilibrium of the defaults', () => {
   for (const v of derivatives([6, 2, 1], DEFAULTS.params)) assert.ok(Math.abs(v) < 1e-12, v);
@@ -29,22 +32,35 @@ test('a run has steps + 1 points, starts at the initial state and never goes neg
 });
 
 test('defaults give stable coexistence', () => {
-  assert.deepEqual(classify(run()), { kind: 'stable', extinct: [] });
+  assert.deepEqual(verdict(), { kind: 'stable', extinct: [] });
 });
 
 test('high rabbit mortality kills rabbits and foxes', () => {
-  assert.deepEqual(classify(run({ m: 3 })), { kind: 'extinction', extinct: ['rabbits', 'foxes'] });
+  assert.deepEqual(verdict({ m: 3 }), { kind: 'extinction', extinct: ['rabbits', 'foxes'] });
 });
 
 test('high fox mortality kills foxes only', () => {
-  assert.deepEqual(classify(run({ d: 2 })), { kind: 'extinction', extinct: ['foxes'] });
+  assert.deepEqual(verdict({ d: 2 }), { kind: 'extinction', extinct: ['foxes'] });
 });
 
 test('slowly damped cycles (defaults, h from 1.5 to 3) are stable, not sustained oscillation', () => {
-  for (const h of [1.5, 2, 2.5, 3]) assert.deepEqual(classify(run({ h })), { kind: 'stable', extinct: [] }, `h=${h}`);
+  for (const h of [1.5, 2, 2.5, 3]) assert.deepEqual(verdict({ h }), { kind: 'stable', extinct: [] }, `h=${h}`);
 });
 
 test('a cycle whose amplitude does not shrink is sustained oscillation', () => {
-  const cycle = { r: 2, K: 29, a: 1, h: 2.9, e: 0.6, m: 0.1, b: 0.5, f: 0.9, d: 0.6 };
-  assert.deepEqual(classify(run(cycle)), { kind: 'oscillation', extinct: [] });
+  assert.deepEqual(verdict(CYCLE), { kind: 'oscillation', extinct: [] });
+});
+
+test('a limit cycle whose window amplitude wobbles (m = 0.12) is still oscillation', () => {
+  assert.deepEqual(verdict({ ...CYCLE, m: 0.12 }), { kind: 'oscillation', extinct: [] });
+});
+
+test('boom-and-bust foxes with deep troughs are not extinct (m = 0.14 to 0.18)', () => {
+  for (const m of [0.14, 0.15, 0.16, 0.17, 0.18])
+    assert.deepEqual(verdict({ ...CYCLE, m }), { kind: 'oscillation', extinct: [] }, `m=${m}`);
+});
+
+test('the verdict does not depend on where the run stops', () => {
+  const cases = [{}, { h: 1.5 }, { h: 3 }, { m: 3 }, { d: 2 }, ...[0.1, 0.12, 0.14, 0.16, 0.18].map((m) => ({ ...CYCLE, m }))];
+  for (const c of cases) assert.deepEqual(verdict(c, 20000), verdict(c, 50000), JSON.stringify(c));
 });
