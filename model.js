@@ -8,6 +8,10 @@
   };
   const EXTINCT_BELOW = 1e-3;
   const OSCILLATION_AMPLITUDE = 0.05; // (max - min) / mean over the last quarter
+  // Sustained only if the last quarter keeps at least this share of the third quarter's amplitude;
+  // damped cycles of the defaults keep 15–85 %, a limit cycle ~100 %.
+  // ponytail: decay slower than 5 % per quarter of the run reads as sustained; a longer run would resolve it.
+  const SUSTAINED_RATIO = 0.95;
   const NAMES = ['grass', 'rabbits', 'foxes'];
 
   function derivatives([G, R, F], p) {
@@ -43,14 +47,20 @@
     return out;
   }
 
+  // (max - min) / mean of xs between two fractions of its length.
+  function amplitude(xs, from, to) {
+    const part = xs.slice(Math.floor(xs.length * from), Math.floor(xs.length * to));
+    const mean = part.reduce((a, b) => a + b, 0) / part.length;
+    return (part.reduce((a, b) => Math.max(a, b)) - part.reduce((a, b) => Math.min(a, b))) / mean;
+  }
+
   function classify(run) {
     const series = [run.G, run.R, run.F];
     const extinct = NAMES.filter((_, i) => series[i][series[i].length - 1] < EXTINCT_BELOW);
     if (extinct.length) return { kind: 'extinction', extinct };
     const oscillates = series.some((xs) => {
-      const tail = xs.slice(Math.floor((xs.length * 3) / 4));
-      const mean = tail.reduce((a, b) => a + b, 0) / tail.length;
-      return (Math.max(...tail) - Math.min(...tail)) / mean > OSCILLATION_AMPLITUDE;
+      const last = amplitude(xs, 0.75, 1);
+      return last > OSCILLATION_AMPLITUDE && last >= SUSTAINED_RATIO * amplitude(xs, 0.5, 0.75);
     });
     return { kind: oscillates ? 'oscillation' : 'stable', extinct };
   }

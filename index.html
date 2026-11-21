@@ -68,7 +68,7 @@
   }
 
   function describe({ kind, extinct }) {
-    if (kind === 'stable') return 'Stable coexistence: all three populations settle to steady values.';
+    if (kind === 'stable') return 'Stable coexistence: the populations converge to steady values (any cycles are dying out).';
     if (kind === 'oscillation') return 'Sustained oscillation: the populations keep cycling.';
     const list = extinct.length > 1 ? extinct.slice(0, -1).join(', ') + ' and ' + extinct.at(-1) : extinct[0];
     return `Extinction: ${list} died out.`;
