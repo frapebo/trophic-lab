@@ -7,9 +7,13 @@
     r: '#cfc4b4', p: '#e89aa8', // rabbit fur, nose
     o: '#e0662b', w: '#fff6e8', // fox fur, tail tip
     k: '#2b2222', // eyes, legs
+    b: '#7a4a22', B: '#c48a4a', // fox barrier: rails, posts
+    s: '#a59e93', S: '#5f5a54', // wall: stone, mortar
   };
   const SPRITES = {
     grass: [['gGggg', 'ggggG', 'gGggg', 'gggGg', 'Ggggg']],
+    fence: [['B.B.B', 'bbbbb', 'B.B.B', 'bbbbb', 'B.B.B']], // see-through: the grass below shows
+    wall: [['sssSs', 'SSSSS', 'sSsss', 'SSSSS', 'sssSs']],
     rabbit: [
       ['.....r.r', '.....r.r', '..rrrrrr', '.rrrrrkr', 'rrrrrrrp', '.rrrrrr.', '.k...k..'],
       ['.....r.r', '.....r.r', '..rrrrrr', '.rrrrrkr', 'rrrrrrrp', '.rrrrrr.', '..k.k...'],

@@ -17,6 +17,10 @@
   #speed-label { max-width: 24rem; }
   #verdict { font-size: 1.1rem; font-weight: 600; }
   button { font: inherit; padding: .3rem .9rem; margin-right: .5rem; }
+  #tools { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; max-width: 900px; }
+  #tools label { display: inline-flex; gap: .3rem; align-items: center; margin: 0; }
+  #tools label input { width: auto; }
+  #world.painting { cursor: crosshair; touch-action: none; }
 </style>
 </head>
 <body>
@@ -28,6 +32,12 @@
   </form>
   <section>
     <p><button id="pause" type="button">Pause</button><button id="restart" type="button">Restart</button></p>
+    <fieldset id="tools"><legend>Barriers (paint on the world)</legend>
+      <label><input type="radio" name="tool" value="fox"> fox barrier (rabbits pass)</label>
+      <label><input type="radio" name="tool" value="wall"> wall (no animal passes)</label>
+      <label><input type="radio" name="tool" value="none"> erase</label>
+      <button id="clear" type="button">Clear barriers</button>
+    </fieldset>
     <label id="speed-label"><span>speed (steps per second)</span><output id="speed-out"></output>
       <input id="speed" type="range"></label>
     <canvas id="world" width="600" height="400" aria-label="The world: grass, rabbits and foxes"></canvas>
@@ -43,7 +53,7 @@
 <script src="world.js"></script>
 <script src="sprites.js"></script>
 <script>
-  const { DEFAULTS, createWorld, step, classify } = World;
+  const { DEFAULTS, BARRIER, createWorld, step, classify, paintLine, clearBarriers } = World;
   const { PALETTE, SPRITES, SPEED, pose, pace } = Sprites;
   const SLIDERS = {
     params: {
@@ -56,6 +66,7 @@
     initial: { grass: ['grown grass share', 0, 1, 0.05], rabbits: ['rabbits', 0, 400, 1], foxes: ['foxes', 0, 100, 1] },
   };
   const COLORS = { G: '#2a9d38', R: '#7a5cc4', F: '#e0662b' };
+  const BARRIER_SPRITE = { [BARRIER.fox]: 'fence', [BARRIER.wall]: 'wall' };
   const SCALE = 2; // canvas pixels per sprite pixel
   // ponytail: the chart and the verdict only need recent history; trimming keeps a long session's memory flat.
   const KEEP = 3000;
@@ -111,6 +122,11 @@
     for (let i = 0; i < w.grass.length; i++) {
       if (w.grass[i]) ctx.drawImage(tuft, (i % w.cols) * w.cell, Math.floor(i / w.cols) * w.cell, w.cell, w.cell);
     }
+    for (let i = 0; i < w.barriers.length; i++) {
+      const name = BARRIER_SPRITE[w.barriers[i]];
+      if (!name) continue;
+      ctx.drawImage(IMAGES[name][0][0], (i % w.cols) * w.cell, Math.floor(i / w.cols) * w.cell, w.cell, w.cell);
+    }
     for (const [list, name] of [[w.rabbits, 'rabbit'], [w.foxes, 'fox']]) {
       list.forEach((a, i) => {
         const { frame, flip } = pose(a, i, w.tick);
@@ -162,7 +178,7 @@
   }
 
   function restart() {
-    world = createWorld(values.params, values.initial, Date.now());
+    world = createWorld(values.params, values.initial, Date.now(), undefined, world && world.barriers);
     render();
   }
 
@@ -172,6 +188,33 @@
     pauseButton.textContent = paused ? 'Resume' : 'Pause';
   });
   document.getElementById('restart').addEventListener('click', restart);
+  document.getElementById('clear').addEventListener('click', () => { clearBarriers(world); render(); });
+
+  // Painting: pick a tool, then drag on the world. Consecutive pointer points are joined so a fast drag leaves no gaps.
+  const canvas = document.getElementById('world');
+  let tool = null, pen = null;
+  for (const radio of document.querySelectorAll('input[name=tool]')) {
+    radio.addEventListener('change', () => { tool = BARRIER[radio.value]; canvas.classList.add('painting'); });
+  }
+  const toWorld = (e) => {
+    const box = canvas.getBoundingClientRect();
+    const sx = canvas.width / box.width, sy = canvas.height / box.height;
+    return { x: (e.clientX - box.left) * sx, y: (e.clientY - box.top) * sy };
+  };
+  function paintTo(e) {
+    const p = toWorld(e);
+    paintLine(world, (pen || p).x, (pen || p).y, p.x, p.y, tool);
+    pen = p;
+    drawWorld(world);
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (tool === null) return;
+    canvas.setPointerCapture(e.pointerId);
+    pen = null;
+    paintTo(e);
+  });
+  canvas.addEventListener('pointermove', (e) => { if (pen) paintTo(e); });
+  for (const end of ['pointerup', 'pointercancel']) canvas.addEventListener(end, () => { pen = null; });
 
   restart();
   requestAnimationFrame(frame);

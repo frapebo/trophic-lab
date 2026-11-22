@@ -66,3 +66,14 @@ test('sprites: grass one frame, rabbit and fox two, rectangular, palette only', 
     assert.ok(frames.every((f) => f.length === frames[0].length && f[0].length === frames[0][0].length), name);
   }
 });
+
+test('fox barrier and wall: one frame each, the size of a grass cell, and told apart at a glance', () => {
+  for (const name of ['fence', 'wall']) {
+    assert.equal(SPRITES[name].length, 1, name);
+    assert.equal(SPRITES[name][0].length, SPRITES.grass[0].length, name);
+    assert.equal(SPRITES[name][0][0].length, SPRITES.grass[0][0].length, name);
+  }
+  const colours = (name) => new Set(SPRITES[name][0].join('').replace(/\./g, ''));
+  assert.ok([...colours('fence')].every((ch) => !colours('wall').has(ch)), 'no shared colour');
+  assert.ok(SPRITES.fence[0].join('').includes('.'), 'the fence lets the grass show through');
+});
