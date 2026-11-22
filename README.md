@@ -21,8 +21,9 @@ blocked one tries another heading. Grass grows under barriers as anywhere else.
 - `world.js` — the world: grass grid, barrier grid, rabbits and foxes with energy, one `step`, the verdict, a seedable
   random generator; no DOM. A classic script (not an ES module, which would not load from `file://`): the page loads it with
   `<script src>`, `node --test` with `require`.
-- `sprites.js` — how the world is shown: pixel-art sprites as rows of palette characters (no image files), which
+- `sprites.js` — how the world is shown: pixel-art sprites as rows of palette characters (no image files), the canvas
+  colours (ground, chart paper, one chart series per population in its sprite colour), which
   animation frame and facing an animal takes, how many steps each animation frame runs. No DOM; a classic script too.
-- `world.test.js`, `barriers.test.js`, `sprites.test.js` — `node --test`, deterministic through the seed.
+- `world.test.js`, `barriers.test.js`, `sprites.test.js`, `theme.test.js` — `node --test`, deterministic through the seed.
 
 Agents: see [AGENTS.md](AGENTS.md).
