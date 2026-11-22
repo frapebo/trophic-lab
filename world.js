@@ -16,6 +16,9 @@
   const WINDOW = 500; // steps the verdict looks back over
   const SWING = 0.5; // (max - min) / mean over the window above which a population oscillates
   const NAMES = ['grass', 'rabbits', 'foxes'];
+  const BARRIER = { none: 0, fox: 1, wall: 2 }; // per cell: fox barriers block foxes, walls block every animal
+  const BLOCKS = { rabbits: [BARRIER.wall], foxes: [BARRIER.fox, BARRIER.wall] };
+  const TRIES = 8; // fresh headings a blocked animal tries before staying put for this step
 
   // mulberry32: small, fast, seedable; the world's only source of randomness.
   function rng(seed) {
@@ -29,18 +32,24 @@
     };
   }
 
-  function createWorld(p, initial, seed, size = DEFAULTS.size) {
+  // barriers: an optional grid to copy (Restart keeps the barriers of the world it replaces).
+  function createWorld(p, initial, seed, size = DEFAULTS.size, barriers) {
     const random = rng(seed);
     const cols = Math.floor(size.width / size.cell), rows = Math.floor(size.height / size.cell);
     const grass = new Uint8Array(cols * rows).map(() => (random() < initial.grass ? 1 : 0));
-    const spawn = (n, breed) => Array.from({ length: n }, () => ({
-      x: random() * size.width, y: random() * size.height, heading: random() * 2 * Math.PI, energy: random() * breed,
-    }));
     const w = {
       width: size.width, height: size.height, cell: size.cell, cols, rows, grass, random, tick: 0,
-      rabbits: spawn(initial.rabbits, p.rabbitBreed), foxes: spawn(initial.foxes, p.foxBreed),
+      barriers: barriers ? Uint8Array.from(barriers) : new Uint8Array(cols * rows),
       history: { t: [], G: [], R: [], F: [] },
     };
+    // ponytail: rejection sampling; a world fully walled for a kind gives up after 100 tries and places it anyway.
+    const spawn = (n, breed, kind) => Array.from({ length: n }, () => {
+      let x, y, tries = 0;
+      do { x = random() * size.width; y = random() * size.height; } while (blocked(w, kind, x, y) && ++tries < 100);
+      return { x, y, heading: random() * 2 * Math.PI, energy: random() * breed };
+    });
+    w.rabbits = spawn(initial.rabbits, p.rabbitBreed, 'rabbits');
+    w.foxes = spawn(initial.foxes, p.foxBreed, 'foxes');
     record(w);
     return w;
   }
@@ -54,11 +63,29 @@
 
   const wrap = (v, max) => ((v % max) + max) % max;
 
-  function move(w, a, speed, cost) {
-    a.heading += (w.random() - 0.5) * 2 * TURN;
-    a.x = wrap(a.x + Math.cos(a.heading) * speed, w.width);
-    a.y = wrap(a.y + Math.sin(a.heading) * speed, w.height);
+  const cellAt = (w, c, r) => wrap(r, w.rows) * w.cols + wrap(c, w.cols);
+  const blocked = (w, kind, x, y) =>
+    BLOCKS[kind].includes(w.barriers[cellAt(w, Math.floor(x / w.cell), Math.floor(y / w.cell))]);
+
+  // A step reaches at most the next cell (speed < cell). It is free if the destination does not block, and, on a
+  // diagonal, neither do the two side cells: a stair-step line has no gaps at its corners.
+  function free(w, kind, from, x, y) {
+    const c0 = Math.floor(from.x / w.cell), r0 = Math.floor(from.y / w.cell);
+    const c1 = Math.floor(x / w.cell), r1 = Math.floor(y / w.cell);
+    const stops = (c, r) => BLOCKS[kind].includes(w.barriers[cellAt(w, c, r)]);
+    return !stops(c1, r1) && !(c0 !== c1 && r0 !== r1 && (stops(c1, r0) || stops(c0, r1)));
+  }
+
+  // ponytail: no pathfinding; a blocked animal tries a few random headings, else waits a step and tries again.
+  function move(w, a, kind, speed, cost) {
     a.energy -= cost;
+    const trapped = blocked(w, kind, a.x, a.y); // a barrier was painted over it: let it walk out
+    let heading = a.heading + (w.random() - 0.5) * 2 * TURN;
+    for (let i = 0; i <= TRIES; i++) {
+      const x = wrap(a.x + Math.cos(heading) * speed, w.width), y = wrap(a.y + Math.sin(heading) * speed, w.height);
+      if (trapped || free(w, kind, a, x, y)) { Object.assign(a, { x, y, heading }); return; }
+      heading = w.random() * 2 * Math.PI;
+    }
   }
 
   // Shortest distance squared on the torus.
@@ -85,16 +112,16 @@
   function step(w, p) {
     for (let i = 0; i < w.grass.length; i++) if (!w.grass[i] && w.random() < p.grassGrowth) w.grass[i] = 1;
     for (const r of w.rabbits) {
-      move(w, r, SPEED.rabbits, p.rabbitCost);
+      move(w, r, 'rabbits', SPEED.rabbits, p.rabbitCost);
       const cell = Math.floor(r.y / w.cell) * w.cols + Math.floor(r.x / w.cell);
       if (w.grass[cell]) { w.grass[cell] = 0; r.energy += p.rabbitGain; }
     }
     for (const f of w.foxes) {
-      move(w, f, SPEED.foxes, p.foxCost);
+      move(w, f, 'foxes', SPEED.foxes, p.foxCost);
       // ponytail: O(foxes × rabbits) nearest scan; a spatial hash if populations reach the thousands.
       let prey = null, best = REACH * REACH;
       for (const r of w.rabbits) {
-        const d = r.eaten ? Infinity : dist2(w, f, r);
+        const d = r.eaten || blocked(w, 'foxes', r.x, r.y) ? Infinity : dist2(w, f, r); // a fox barrier shelters
         if (d < best) { best = d; prey = r; }
       }
       if (prey) { prey.eaten = true; prey.energy = 0; f.energy += p.foxGain; }
@@ -120,7 +147,19 @@
     return { kind: series.some((xs) => swing(xs) > SWING) ? 'oscillation' : 'stable', extinct };
   }
 
-  const World = { DEFAULTS, rng, createWorld, step, classify };
+  // Set every cell along the segment (world pixels) to kind; BARRIER.none erases. Off-world points are skipped.
+  function paintLine(w, x0, y0, x1, y1, kind) {
+    const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0) / (w.cell / 2)) || 1;
+    for (let i = 0; i <= n; i++) {
+      const x = x0 + ((x1 - x0) * i) / n, y = y0 + ((y1 - y0) * i) / n;
+      if (x < 0 || y < 0 || x >= w.width || y >= w.height) continue;
+      w.barriers[cellAt(w, Math.floor(x / w.cell), Math.floor(y / w.cell))] = kind;
+    }
+  }
+
+  function clearBarriers(w) { w.barriers.fill(BARRIER.none); }
+
+  const World = { DEFAULTS, BARRIER, rng, createWorld, step, classify, paintLine, clearBarriers };
   if (typeof module === 'object' && module.exports) module.exports = World;
   else root.World = World;
 })(this);
