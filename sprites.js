@@ -3,12 +3,18 @@
 (function (root) {
   // One character per pixel, '.' transparent. Animals face right; the page mirrors them when they head left.
   const PALETTE = {
-    g: '#79c25f', G: '#4f9a3f', // grass
-    r: '#cfc4b4', p: '#e89aa8', // rabbit fur, nose
-    o: '#e0662b', w: '#fff6e8', // fox fur, tail tip
-    k: '#2b2222', // eyes, legs
-    b: '#7a4a22', B: '#c48a4a', // fox barrier: rails, posts
-    s: '#a59e93', S: '#5f5a54', // wall: stone, mortar
+    g: '#8fbb74', G: '#5f8f4e', // grass
+    r: '#8a77a6', p: '#e3a0a8', // rabbit fur, nose
+    o: '#c8642f', w: '#fff6e8', // fox fur, tail tip
+    k: '#3a3434', // eyes, legs
+    b: '#8a5a33', B: '#c4955e', // fox barrier: rails, posts
+    s: '#b5aea3', S: '#7b746b', // wall: stone, mortar
+  };
+  // Canvas colours: the world's bare ground, the chart's paper and labels, and one chart series per population,
+  // each in the colour of its sprite so the chart and the world read as one.
+  const THEME = {
+    ground: '#e9e1cc', paper: '#fbf9f4', ink: '#5e6b60', grid: '#e4ded0',
+    series: { G: PALETTE.G, R: PALETTE.r, F: PALETTE.o },
   };
   const SPRITES = {
     grass: [['gGggg', 'ggggG', 'gGggg', 'gggGg', 'Ggggg']],
@@ -40,7 +46,7 @@
     return n;
   }
 
-  const Sprites = { PALETTE, SPRITES, SPEED, pose, pace };
+  const Sprites = { PALETTE, THEME, SPRITES, SPEED, pose, pace };
   if (typeof module === 'object' && module.exports) module.exports = Sprites;
   else root.Sprites = Sprites;
 })(this);
